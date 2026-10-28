@@ -1,4 +1,4 @@
 # Changelog
 
 ## Unreleased
-- Added `.gitignore`, architecture docs, and configuration smoke tests
+- Added `.gitignore`, architecture/voice pipeline docs, smoke tests, and CI
