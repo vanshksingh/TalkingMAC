@@ -86,7 +86,7 @@ All settings live in `config.py` and can be overridden via environment variables
 | `AI_BACKEND` | `ollama` | `ollama` or `gemini` |
 | `OLLAMA_MODEL` | `mistral:7b-instruct` | Any local Ollama model |
 | `GEMINI_MODEL` | `gemini-2.0-flash` | Gemini model |
-| `LLM_INTERACTION_MODE` | `chat` | `chat` or `tools` |
+| `LLM_INTERACTION_MODE` | `tools` | `chat` or `tools` |
 | `AGENT_MAX_STEPS` | `4` | Max LangChain tool loop iterations |
 | `TOOL_REPL_ENABLED` | `1` | Enable `repl` tool in tools mode |
 | `TOOL_TERMINAL_ENABLED` | `1` | Enable `terminal` tool in tools mode |

@@ -28,7 +28,7 @@ from config import (
     LLM_INTERACTION_MODE,
     AGENT_MAX_STEPS,
 )
-from ai.tools import build_langchain_tools
+from ai.tools import build_langchain_tools, friendly_source_name
 
 log = logging.getLogger(__name__)
 
@@ -167,9 +167,8 @@ class LLMManager:
         try:
             if self._interaction_mode == "tools" and self._tool_mode_ready:
                 # LangChain tool loop is executed step-wise internally; emit as one chunk.
-                response = self._chat_tools()
-                full_response = self._cleanup_tool_response(response)
-                if response:
+                full_response = self._cleanup_tool_response(self._chat_tools())
+                if full_response:
                     yield full_response
             elif self._backend == "ollama":
                 for chunk in self._stream_ollama():
@@ -180,7 +179,6 @@ class LLMManager:
                     full_response += chunk
                     yield chunk
 
-            full_response = self._cleanup_tool_response(full_response) if self._interaction_mode == "tools" else full_response
             self._history.append({"role": "assistant", "content": full_response})
             self._log_response(full_response)
 
@@ -223,15 +221,21 @@ class LLMManager:
 
         return f"{SYSTEM_PROMPT}\n\n{now_block}\n\n{tool_rules}"
 
-    def _chat_tools(self) -> str:
-        from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+    def _build_langchain_messages(self, system_prompt: str) -> list[Any]:
+        from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-        messages: list[Any] = [SystemMessage(content=self._build_tools_system_prompt())]
+        messages: list[Any] = [SystemMessage(content=system_prompt)]
         for msg in self._history:
             if msg["role"] == "user":
                 messages.append(HumanMessage(content=msg["content"]))
             elif msg["role"] == "assistant":
                 messages.append(AIMessage(content=msg["content"]))
+        return messages
+
+    def _chat_tools(self) -> str:
+        from langchain_core.messages import ToolMessage
+
+        messages = self._build_langchain_messages(self._build_tools_system_prompt())
 
         for _ in range(AGENT_MAX_STEPS):
             ai_msg = self._tool_llm.invoke(messages)
@@ -289,29 +293,13 @@ class LLMManager:
         out = text.replace("\r\n", "\n")
         out = re.sub(r"\[([^\]]+)\]\((?:https?://|www\.)[^)]+\)", r"\1", out)
         out = re.sub(r"(?m)^\s*[-=*_]{3,}\s*$", "", out)  # markdown separators like ---
-        out = re.sub(r"(?m)^\s*[-=*_]{2,}\s*(https?://\S+|www\.\S+)\s*$", lambda m: f"Source: {LLMManager._friendly_source_name(m.group(1))}", out)
-        out = re.sub(r"(?m)^\s*(https?://\S+|www\.\S+)\s*$", lambda m: f"Source: {LLMManager._friendly_source_name(m.group(1))}", out)
-        out = re.sub(r"(?i)https?://\S+|www\.\S+", lambda m: LLMManager._friendly_source_name(m.group(0)), out)
+        out = re.sub(r"(?m)^\s*[-=*_]{2,}\s*(https?://\S+|www\.\S+)\s*$", lambda m: f"Source: {friendly_source_name(m.group(1))}", out)
+        out = re.sub(r"(?m)^\s*(https?://\S+|www\.\S+)\s*$", lambda m: f"Source: {friendly_source_name(m.group(1))}", out)
+        out = re.sub(r"(?i)https?://\S+|www\.\S+", lambda m: friendly_source_name(m.group(0)), out)
         out = re.sub(r"(?i)\blinks?\b", "", out)
         out = re.sub(r"\n{3,}", "\n\n", out)
         out = re.sub(r"\s{2,}", " ", out)
         return out.strip()
-
-    @staticmethod
-    def _friendly_source_name(url: str) -> str:
-        cleaned = re.sub(r"^https?://", "", (url or "").strip(), flags=re.I)
-        cleaned = re.sub(r"^www\.", "", cleaned, flags=re.I)
-        cleaned = cleaned.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
-        if not cleaned:
-            return "Unknown source"
-
-        first_label = cleaned.split(".", 1)[0]
-        parts = [p for p in re.split(r"[-_.]+", first_label) if p]
-        if not parts:
-            return "Unknown source"
-        if parts[0].lower() == "the" and len(parts) > 1:
-            return "The " + " ".join(p.capitalize() for p in parts[1:])
-        return " ".join(p.capitalize() for p in parts)
 
     @staticmethod
     def _log_response(response: str):
@@ -369,14 +357,7 @@ class LLMManager:
             )
             return response.text
 
-        from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
-
-        lc_msgs: list[Any] = [SystemMessage(content=SYSTEM_PROMPT)]
-        for msg in self._history:
-            if msg["role"] == "user":
-                lc_msgs.append(HumanMessage(content=msg["content"]))
-            else:
-                lc_msgs.append(AIMessage(content=msg["content"]))
+        lc_msgs = self._build_langchain_messages(SYSTEM_PROMPT)
         result = self._lc_gemini.invoke(lc_msgs)
         return result.content
 
@@ -396,14 +377,7 @@ class LLMManager:
                     yield chunk.text
             return
 
-        from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
-
-        lc_msgs: list[Any] = [SystemMessage(content=SYSTEM_PROMPT)]
-        for msg in self._history:
-            if msg["role"] == "user":
-                lc_msgs.append(HumanMessage(content=msg["content"]))
-            else:
-                lc_msgs.append(AIMessage(content=msg["content"]))
+        lc_msgs = self._build_langchain_messages(SYSTEM_PROMPT)
         for chunk in self._lc_gemini.stream(lc_msgs):
             if chunk.content:
                 yield chunk.content

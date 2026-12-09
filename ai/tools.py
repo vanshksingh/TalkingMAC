@@ -135,11 +135,11 @@ def web_search(query: str) -> str:
     abstract_url = (payload.get("AbstractURL") or "").strip()
 
     if heading:
-        lines.append(f"{_friendly_source_name(abstract_url or heading)} says: {heading}")
+        lines.append(f"{friendly_source_name(abstract_url or heading)} says: {heading}")
     if abstract:
         lines.append(abstract)
     if abstract_url:
-        lines.append(f"Source: {_friendly_source_name(abstract_url)}")
+        lines.append(f"Source: {friendly_source_name(abstract_url)}")
 
     related = payload.get("RelatedTopics") or []
     added = 0
@@ -147,14 +147,14 @@ def web_search(query: str) -> str:
         if added >= TOOL_WEB_SEARCH_MAX_RESULTS:
             break
         if isinstance(item, dict) and "Text" in item and "FirstURL" in item:
-            source = _friendly_source_name(item["FirstURL"])
+            source = friendly_source_name(item["FirstURL"])
             lines.append(f"{source} says: {item['Text']}")
             added += 1
         for nested in item.get("Topics", []) if isinstance(item, dict) else []:
             if added >= TOOL_WEB_SEARCH_MAX_RESULTS:
                 break
             if isinstance(nested, dict) and "Text" in nested and "FirstURL" in nested:
-                source = _friendly_source_name(nested["FirstURL"])
+                source = friendly_source_name(nested["FirstURL"])
                 lines.append(f"{source} says: {nested['Text']}")
                 added += 1
 
@@ -175,7 +175,7 @@ def build_langchain_tools() -> list:
     return tools
 
 
-def _friendly_source_name(url: str) -> str:
+def friendly_source_name(url: str) -> str:
     """Convert a URL into a short human source label like 'The Verge'."""
     if not url:
         return "Unknown source"
