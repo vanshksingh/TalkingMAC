@@ -30,8 +30,8 @@ GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
 
 # LLM mode toggle:
-# - "chat"  = current conversational mode (default)
-# - "tools" = LangChain-style tool-calling loop (bounded by AGENT_MAX_STEPS)
+# - "chat"  = direct conversational replies
+# - "tools" = LangChain-style tool-calling loop (default, bounded by AGENT_MAX_STEPS)
 LLM_INTERACTION_MODE: str = os.getenv("LLM_INTERACTION_MODE", "tools").strip().lower()
 AGENT_MAX_STEPS: int = max(1, int(os.getenv("AGENT_MAX_STEPS", "4")))
 
