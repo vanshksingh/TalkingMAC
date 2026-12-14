@@ -128,6 +128,10 @@ UI_WINDOW_HEIGHT=760
 - `Enter` -> submit text input
 - `Esc` -> quit
 - `/sleep` or `/s` -> manual sleep face
+- `/wake` -> wake from sleep
+- `/clear` or `/reset` -> clear conversation history
+- `/status` -> show active backend and wake word
+- `/help` -> list text commands
 
 ---
 

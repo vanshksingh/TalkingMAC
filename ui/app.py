@@ -61,6 +61,12 @@ class TalkingMACApp:
         self._expression = Expression.IDLE
         self._input_buf = ""
         self._typing = False
+        self._status_text = ""
+        self._status_expires_at = 0.0
+        self._cursor_t = 0.0
+
+        # Subtle retro monospace font for typing echo & fading status toasts
+        self._font = pygame.font.SysFont("Monaco,Menlo,Courier New,monospace", 16)
 
         # Callbacks
         self.on_text_input: Callable[[str], None] | None = None
@@ -104,9 +110,10 @@ class TalkingMACApp:
     def set_look_target(self, dx: float, dy: float):
         self._face.set_look_target(dx, dy)
 
-    # These are kept for API compatibility with main.py but do nothing visual
     def show_status(self, text: str, ttl: float = 5.0):
-        pass
+        with self._lock:
+            self._status_text = (text or "").strip()
+            self._status_expires_at = time.monotonic() + max(0.0, ttl) if self._status_text and ttl > 0 else 0.0
 
     def set_mode_label(self, label: str):
         pass
@@ -139,6 +146,16 @@ class TalkingMACApp:
         for ev in pygame.event.get():
             if ev.type == pygame.QUIT:
                 self._do_quit()
+
+            elif ev.type == pygame.VIDEORESIZE:
+                self._W = max(320, ev.w)
+                self._H = max(240, ev.h)
+                self._screen = pygame.display.set_mode(
+                    (self._W, self._H),
+                    pygame.RESIZABLE | pygame.DOUBLEBUF,
+                )
+                self._face.resize(self._W, self._H)
+                self._overlay = self._make_overlay()
 
             elif ev.type == pygame.KEYDOWN:
                 if ev.key == pygame.K_ESCAPE:
@@ -174,6 +191,7 @@ class TalkingMACApp:
             self.on_quit()
 
     def _update(self, dt: float):
+        self._cursor_t += dt
         with self._lock:
             self._face.expression = self._expression
         self._face.update(dt)
@@ -182,8 +200,38 @@ class TalkingMACApp:
         surf = self._screen
         surf.fill(COLOR_BG)
         self._face.draw(surf)
+        self._draw_bottom_line(surf)
         surf.blit(self._overlay, (0, 0))
         pygame.display.flip()
+
+    def _draw_bottom_line(self, surf: pygame.Surface):
+        """Render a minimal CRT typing prompt or fading status toast at the bottom."""
+        if self._typing:
+            cursor = "_" if int(self._cursor_t * 2.2) % 2 == 0 else " "
+            visible = self._input_buf[-64:]
+            text_surf = self._font.render(f"> {visible}{cursor}", True, (210, 196, 168))
+            text_surf.set_alpha(210)
+            rect = text_surf.get_rect(midbottom=(self._W // 2, self._H - 22))
+            surf.blit(text_surf, rect)
+            return
+
+        with self._lock:
+            msg = self._status_text
+            expires = self._status_expires_at
+
+        if not msg:
+            return
+        remaining = expires - time.monotonic()
+        if remaining <= 0:
+            with self._lock:
+                self._status_text = ""
+            return
+
+        alpha = int(min(1.0, remaining / 0.6) * 155)
+        text_surf = self._font.render(msg[:80], True, (190, 178, 152))
+        text_surf.set_alpha(alpha)
+        rect = text_surf.get_rect(midbottom=(self._W // 2, self._H - 22))
+        surf.blit(text_surf, rect)
 
     def _make_overlay(self) -> pygame.Surface:
         """Bake CRT scanlines + vignette into one surface."""
@@ -192,14 +240,15 @@ class TalkingMACApp:
         for y in range(0, self._H, 4):
             pygame.draw.line(overlay, (0, 0, 0, 8), (0, y), (self._W, y))
 
+        scratch = pygame.Surface((self._W, self._H), pygame.SRCALPHA)
         for i in range(30, 0, -1):
             frac = i / 30
             alpha = int(frac ** 2.4 * 55)
             rw = int(self._W * (1 - frac * 0.46))
             rh = int(self._H * (1 - frac * 0.46))
-            e = pygame.Surface((self._W, self._H), pygame.SRCALPHA)
-            pygame.draw.ellipse(e, (0, 0, 0, alpha),
+            scratch.fill((0, 0, 0, 0))
+            pygame.draw.ellipse(scratch, (0, 0, 0, alpha),
                                 ((self._W - rw) // 2, (self._H - rh) // 2, rw, rh))
-            overlay.blit(e, (0, 0), special_flags=pygame.BLEND_RGBA_MAX)
+            overlay.blit(scratch, (0, 0), special_flags=pygame.BLEND_RGBA_MAX)
 
         return overlay

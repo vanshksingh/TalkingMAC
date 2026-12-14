@@ -58,16 +58,7 @@ class PixelFace:
     MOUTH_OFFSET_Y = 4.5   # below face centre
 
     def __init__(self, screen_w: int, screen_h: int):
-        self._W = screen_w
-        self._H = screen_h
-
-        # dot_px: pixel size of one grid dot — scales to screen
-        self._dot = int(screen_h / 24)   # ~37px on 900p, ~45px on 1080p
-        self._dot = max(20, self._dot)
-
-        # Face centre in screen pixels
-        self._cx = screen_w // 2
-        self._cy = screen_h // 2
+        self.resize(screen_w, screen_h)
 
         # Expression state
         self._expr         = Expression.IDLE
@@ -118,6 +109,14 @@ class PixelFace:
         self._expr_blend  = 0.0
         self._tgt_color   = list(EXPRESSION_COLORS[expr])
 
+    def resize(self, screen_w: int, screen_h: int):
+        """Recalculate grid scale and centre when the window is resized."""
+        self._W = screen_w
+        self._H = screen_h
+        self._dot = max(20, int(screen_h / 24))
+        self._cx = screen_w // 2
+        self._cy = screen_h // 2
+
     def set_look_target(self, dx: float, dy: float):
         """dx, dy in -1..+1; face smoothly tracks."""
         self._look_tgt_dx = max(-1.0, min(1.0, dx))
@@ -137,8 +136,11 @@ class PixelFace:
         for i in range(3):
             self._cur_color[i] = lerp(self._cur_color[i], self._tgt_color[i], dt * COLOR_LERP_SPEED)
 
-        # Blink
-        if not self._blinking:
+        # Blink (skip when sleeping so closed eyes stay still)
+        if self._expr_target == Expression.SLEEPING:
+            self._blinking = False
+            self._blink_t = 0.0
+        elif not self._blinking:
             self._next_blink -= dt
             if self._next_blink <= 0:
                 self._blinking = True
@@ -210,6 +212,9 @@ class PixelFace:
         ox = cx - (cols / 2) * d
         oy = cy - (rows / 2) * d
 
+        look_px = int(self._look_dx * d * 0.35)
+        look_py = int(self._look_dy * d * 0.30)
+
         for row in range(rows):
             for col in range(cols):
                 val_from = grid_from[row][col]
@@ -219,13 +224,13 @@ class PixelFace:
                 alpha = max(alpha_from, alpha_to)
                 if alpha == 0:
                     continue
-                # Blink only on eye rows (0–2), not nose rows (3–5)
+                # Blink and look-at tracking apply to eye rows (0–2), not nose rows (3–5)
                 if row <= 2:
                     alpha = int(alpha * blink_open)
                 if alpha < 4:
                     continue
-                px = int(ox + (col + 0.5) * d)
-                py = int(oy + (row + 0.5) * d)
+                px = int(ox + (col + 0.5) * d) + (look_px if row <= 2 else 0)
+                py = int(oy + (row + 0.5) * d) + (look_py if row <= 2 else 0)
                 self._draw_pixel(surface, px, py, color, alpha)
 
     def _draw_mouth(self, surface, cx, cy, color, blend):

@@ -34,11 +34,17 @@ log = logging.getLogger("talkingmac")
 # Ensure project root on path (needed for PyCharm + terminal)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from config import AI_BACKEND, IDLE_SLEEP_TIMEOUT_SECS, WAKE_WORD_INTERRUPTION_ENABLED
+from config import AI_BACKEND, IDLE_SLEEP_TIMEOUT_SECS, WAKE_WORD, WAKE_WORD_INTERRUPTION_ENABLED
 from ui.app import TalkingMACApp
 from ui.expressions import Expression
 from ai.llm_manager import LLMManager
 from ai.mcp_client import MCPClient
+from ai.personality import (
+    build_startup_greeting,
+    pick_busy_quip,
+    pick_clear_history_quip,
+    pick_missed_speech_quip,
+)
 from voice.audio_capture import AudioCapture
 from voice.tts import TTSEngine
 from voice.stt import STTEngine
@@ -193,7 +199,7 @@ class TalkingMACAssistant:
                 self._resume_wake_detection()
 
             if not text:
-                self._ui.show_status("Didn't catch that — say 'hey mac' again", ttl=4)
+                self._ui.show_status(pick_missed_speech_quip(WAKE_WORD), ttl=4)
                 self._set_state(Expression.IDLE, "IDLE")
                 return
 
@@ -213,13 +219,44 @@ class TalkingMACAssistant:
         if not clean:
             return
 
-        if clean.lower() in {"/s", "/sleep"}:
+        cmd = clean.lower()
+        if cmd in {"/s", "/sleep"}:
             self._set_sleep_face()
+            return
+
+        if cmd == "/wake":
+            self._mark_activity()
+            self._set_state(Expression.HAPPY, "HAPPY")
+            self._ui.show_status("Wide awake!", ttl=3)
+            time.sleep(0.6)
+            if not self._busy.locked() and not self._tts.is_speaking:
+                self._set_state(Expression.IDLE, "IDLE")
+            return
+
+        if cmd in {"/clear", "/reset"}:
+            self._mark_activity()
+            if self._llm is not None:
+                self._llm.clear_history()
+            quip = pick_clear_history_quip()
+            self._ui.show_status(quip, ttl=5)
+            self._set_state(Expression.HAPPY, "HAPPY")
+            threading.Thread(target=self._tts.speak, args=(quip,), daemon=True).start()
+            return
+
+        if cmd == "/status":
+            self._mark_activity()
+            backend = self._llm.backend_name if self._llm is not None else "none"
+            self._ui.show_status(f"Backend: {backend} | Wake: '{WAKE_WORD}'", ttl=6)
+            return
+
+        if cmd == "/help":
+            self._mark_activity()
+            self._ui.show_status("Commands: /clear  /sleep  /wake  /status  /help", ttl=7)
             return
 
         self._mark_activity()
         if not self._busy.acquire(blocking=False):
-            self._ui.show_status("Still thinking… wait a moment", ttl=3)
+            self._ui.show_status(pick_busy_quip(), ttl=3)
             return
         try:
             self._process_query(clean)
@@ -393,8 +430,11 @@ class TalkingMACAssistant:
 
     def _greet(self):
         time.sleep(1.0)
-        msg = "Hello! I'm Mac. Say the wake word to talk, or just type below."
+        if self._stop_event.is_set() or self._busy.locked():
+            return
+        msg = build_startup_greeting(WAKE_WORD)
         self._set_state(Expression.HAPPY, "HAPPY")
+        self._ui.show_status(msg, ttl=6)
         self._tts.speak(msg)
 
     # ── Helpers ───────────────────────────────────────────────────────────────
